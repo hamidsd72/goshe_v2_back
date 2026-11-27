@@ -43,7 +43,7 @@
 | --- | --- |
 | GET `author-shift-list/?authorId=ID&duration=30` | شیء شامل `slots:[{start,end}]`، `duration`، `rate_rial`، `amount_rial` و `timezone`؛ فهرست عمومی رزروها/شماره کاربران برگردانده نمی‌شود |
 | POST `user-register-shift-using-author/` | ایجاد رزرو قطعی با فیلدهای زیر؛ مبلغ و مالک در سرور تعیین می‌شوند |
-| GET `user-register-shift-using-author/` | رزروهای همین پرداخت‌کننده؛ صفحه‌بندی معمول DRF |
+| GET `user-register-shift-using-author/` | رزروهای همین پرداخت‌کننده، جدیدترین ثبت ابتدا؛ شامل `consultant_first_name` و `consultant_last_name` بدون شماره مشاور؛ صفحه‌بندی معمول DRF |
 | GET `author-shift/` | رزروهای همین مشاور؛ `authorId` ارسالی در URL مجوز دیدن رزرو شخص دیگر ایجاد نمی‌کند |
 | POST `author-shift/:creditId/cancel/` | لغو امن و یک‌باره توسط همان مشاور |
 

@@ -416,6 +416,42 @@ class ReservationTests(TestCase):
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.client.get('/author-shift/').data[0]['id'], credit.pk)
 
+    def test_customer_history_returns_own_names_and_cancelled_bookings_without_phone(self):
+        self.doctor.first_name = 'مریم'
+        self.doctor.last_name = 'احمدی'
+        self.doctor.save()
+        cancelled = self.book()
+        svc.cancel(cancelled.pk, self.doctor)
+        confirmed = self.book(start=self.start + timedelta(hours=1))
+        another = self.book(user=self.other, number=self.other.username, start=self.start + timedelta(hours=2))
+        balance_before = self.balance()
+        tasks_before = Task.objects.count()
+        response = self.client.get('/user-register-shift-using-author/', {'userId': self.other.pk})
+        self.assertEqual(response.status_code, 200)
+        rows = response.data.get('results', []) if isinstance(response.data, dict) else response.data
+        self.assertEqual([row['id'] for row in rows], [confirmed.pk, cancelled.pk])
+        self.assertEqual(rows[1]['status'], 'cancelled')
+        self.assertEqual(rows[1]['refunded_rial'], cancelled.amount_rial)
+        for row in rows:
+            self.assertEqual(row['consultant_first_name'], 'مریم')
+            self.assertEqual(row['consultant_last_name'], 'احمدی')
+            self.assertNotIn('consultant_number', row)
+            self.assertNotIn('username', row)
+        detail = self.client.get('/user-register-shift-using-author/{}/'.format(confirmed.pk))
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data['consultant_first_name'], 'مریم')
+        self.assertEqual(self.client.get('/user-register-shift-using-author/{}/'.format(another.pk)).status_code, 404)
+        self.assertEqual(self.balance(), balance_before)
+        self.assertEqual(Task.objects.count(), tasks_before)
+
+    def test_customer_reservation_details_reject_edit_and_delete(self):
+        credit = self.book()
+        url = '/user-register-shift-using-author/{}/'.format(credit.pk)
+        for method in (self.client.patch, self.client.put, self.client.delete):
+            self.assertEqual(method(url, {}, format='json').status_code, 405)
+        self.assertTrue(ReservationCredit.objects.filter(pk=credit.pk, status='confirmed').exists())
+        self.assertEqual(self.balance(), 700000)
+
     def test_stuck_call_reconciliation_requires_confirmation_and_never_double_refunds(self):
         credit = self.book()
         with self.due(credit), patch('api.reservation_providers.create_call', side_effect=requests.Timeout): reservation_call.now(credit.pk)

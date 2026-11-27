@@ -41,6 +41,15 @@ class ReservationSerializer(serializers.ModelSerializer):
         return obj.status == 'confirmed' and obj.visit.visitTime > timezone.now()
 
 
+class CustomerReservationSerializer(ReservationSerializer):
+    consultant_first_name = serializers.CharField(source='consultant.first_name', read_only=True)
+    consultant_last_name = serializers.CharField(source='consultant.last_name', read_only=True)
+
+    class Meta(ReservationSerializer.Meta):
+        fields = ReservationSerializer.Meta.fields + ['consultant_first_name', 'consultant_last_name']
+        read_only_fields = fields
+
+
 class ConsultantReservationSerializer(ReservationSerializer):
     customer_first_name = serializers.CharField(source='payer.first_name', read_only=True)
     customer_last_name = serializers.CharField(source='payer.last_name', read_only=True)
@@ -53,11 +62,11 @@ class ConsultantReservationSerializer(ReservationSerializer):
 
 class UserRegisterShiftUsingAuthorViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, GenericViewSet):
     queryset = ReservationCredit.objects.all()
-    serializer_class = ReservationSerializer
+    serializer_class = CustomerReservationSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return self.queryset.filter(payer=self.request.user).select_related('visit').order_by('-id')
+        return self.queryset.filter(payer=self.request.user).select_related('visit', 'consultant').order_by('-id')
 
     def create(self, request):
         data = BookingInput(data=request.data)
