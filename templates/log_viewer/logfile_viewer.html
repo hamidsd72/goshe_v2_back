@@ -1,0 +1,100 @@
+{% extends "log_viewer/logfile_viewer.html" %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    /* Keep the upstream viewer readable in both light and dark Django Admin. */
+    .django__log__viewer #changelist {
+      display: flex;
+      align-items: flex-start;
+      gap: 20px;
+      padding: 16px;
+      background: #111;
+      color: #f3f4f6;
+    }
+    .django__log__viewer #changelist-form {
+      flex: 1;
+      min-width: 0;
+      width: auto;
+      margin: 0;
+    }
+    .django__log__viewer #changelist-filter {
+      position: static;
+      order: -1;
+      flex: 0 0 260px;
+      width: 260px;
+      margin: 0;
+      background: #181818;
+      color: #f3f4f6;
+    }
+    .django__log__viewer .results {
+      width: 100%;
+      margin: 0 !important;
+      overflow-x: auto;
+    }
+    .django__log__viewer .headers {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .django__log__viewer .pull-left,
+    .django__log__viewer .pull-right {
+      float: none;
+    }
+    .django__log__viewer h1,
+    .django__log__viewer .dataTables_wrapper,
+    .django__log__viewer .dataTables_wrapper label,
+    .django__log__viewer .dataTables_info,
+    .django__log__viewer .dataTables_paginate {
+      color: #f3f4f6 !important;
+    }
+    .django__log__viewer #changelist-filter h2,
+    .django__log__viewer table.dataTable,
+    .django__log__viewer table.dataTable thead th {
+      background: #222 !important;
+      color: #f3f4f6 !important;
+    }
+    .django__log__viewer table.dataTable tbody tr,
+    .django__log__viewer table.dataTable tbody td {
+      background: #181818 !important;
+      color: #f3f4f6 !important;
+      border-color: #444 !important;
+    }
+    .django__log__viewer table.dataTable tbody tr:nth-child(even) td {
+      background: #242424 !important;
+    }
+    .django__log__viewer #log-entries {
+      direction: ltr;
+      text-align: left;
+    }
+    .django__log__viewer #log-entries td {
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    .django__log__viewer input,
+    .django__log__viewer select {
+      background: #222 !important;
+      color: #fff !important;
+      border: 1px solid #666;
+    }
+    .django__log__viewer .dataTables_paginate .paginate_button {
+      background: #222 !important;
+      color: #f3f4f6 !important;
+      border: 1px solid #666 !important;
+    }
+    .django__log__viewer .dataTables_paginate .paginate_button.current {
+      background: #374151 !important;
+      color: #fff !important;
+    }
+    .django__log__viewer #log-files-list a {
+      color: #7dd3fc !important;
+    }
+    @media (max-width: 900px) {
+      .django__log__viewer #changelist { flex-direction: column; }
+      .django__log__viewer #changelist-form { width: 100%; }
+      .django__log__viewer #changelist-filter { flex-basis: auto; width: 100%; }
+    }
+  </style>
+{% endblock %}
