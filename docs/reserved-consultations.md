@@ -97,6 +97,18 @@ python manage.py migrate
 3. دیتابیس باید InnoDB و تراکنشی باشد. SQLite برای اثبات ایمنی همزمانی مناسب نیست. Django/MySQL با isolation پیش‌فرض read committed در نظر گرفته شده است.
 4. worker مستقل برای صف **reservations** لازم است. Celery و Redis اضافه نشده‌اند. worker عمومی قدیمی که همه queueها را اجرا کند نباید همزمان بدون هماهنگی فعال بماند؛ صف‌های قدیمی ممکن است کارهای منقضی داشته باشند.
 
+**شناسایی تسک‌ها هنگام راه‌اندازی:** نسخه 1.2.5 کتابخانه `django-background-tasks` در `autodiscover()` ورودی‌های AppConfig مانند `api.apps.ApiConfig` را نادیده می‌گیرد. در این وضعیت سرویس می‌تواند active/running باشد، اما جاب‌ها با Attempts=0 در صف بمانند. `ApiConfig.ready()` اکنون، فقط در صورت نصب اپ `background_task`، ماژول `api.tasks` را import می‌کند. این import صرفاً تابع‌ها را ثبت می‌کند؛ جاب، تماس، پیامک یا تراکنش دیتابیس ایجاد نمی‌کند. تنظیمات تست بدون اپ background_task نیز قابل استفاده می‌مانند.
+
+قبل از اجرای worker، ثبت شدن تسک‌ها را با دستور خواندنی زیر در همان venv و مسیر سرویس بررسی کنید:
+
+```bash
+python manage.py shell -c 'from background_task.tasks import tasks, autodiscover; autodiscover(); print(sorted(name for name in tasks._tasks if name.startswith("api.tasks.")))'
+```
+
+خروجی لازم: `['api.tasks.reservation_call', 'api.tasks.reservation_sms']`. خروجی خالی یعنی روشن بودن فرایند به‌تنهایی کافی نیست و این دو تسک قابل پردازش نیستند.
+
+اگر صف قدیمی پردازش‌نشده وجود دارد، استقرار و restart سرویس باید با بررسی اپراتور هماهنگ شود؛ worker در حال اجرا ممکن است پس از خطا به‌صورت خودکار restart شود. با بارگذاری اصلاح، جاب‌های قدیمی نیز قابل اجرا می‌شوند: تماس بیش از پنج دقیقه دیرکرد طبق منطق فعلی ارسال نمی‌شود و اعتبارش بازمی‌گردد؛ پیامک‌های ثبت رزرو cancelled/failed/completed نادیده گرفته می‌شوند، اما پیامک لغو pending ممکن است با تأخیر ارسال شود. هیچ پاک‌سازی، حذف، استرداد یا اجرای دستی برای رفع مشکل ثبت تسک، خودکار انجام نشود.
+
 فرمان worker:
 
 ```bash
@@ -163,6 +175,8 @@ python manage.py retry_reservation_sms NOTIFICATION_ID --confirm-provider-checke
 - `exam`، درگاه پرداخت، ورود OTP و درصد درآمد مشاور تغییر نکردند. تعرفه‌ها، ساعات کاری و وضعیت داده‌های واقعی مشاور باید قبل از فعال‌سازی بازبینی شوند؛ ساعت نامعتبر به‌صورت خودکار تصحیح نمی‌شود.
 
 ## تست
+
+تست `api.test_task_registration` راه‌اندازی را در interpreter تازه، بدون import شدن URLها یا تست‌های رزرو، با هر دو ورودی `api.apps.ApiConfig` و `api` بررسی می‌کند. تست، ثبت هر دو تسک در صف reservations، تکرار امن ready و سازگاری تنظیمات بدون background_task را کنترل می‌کند؛ هرگونه SQL یا ارتباط HTTP در startup موجب شکست تست می‌شود. این تست، شکاف تست‌های قبلی را پوشش می‌دهد که tasks را مستقیماً import می‌کردند و نمی‌توانستند خرابی autodiscovery در شروع مستقل worker را پیدا کنند.
 
 گزارش آخرین بررسی انتشار، اصلاحات حالت‌های مرزی و اجرای کل تست‌ها روی SQLite و MariaDB در [reservation-release-audit.md](reservation-release-audit.md) ثبت شده است.
 
