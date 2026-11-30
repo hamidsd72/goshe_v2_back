@@ -387,14 +387,15 @@ class ProfileCountViewSet(APIView):
         if not request.data:
             return Response({'error': 'authorId is required'}, status=403)
         comment = Comment.objects.filter(authorId=request.data['authorId'])
+        messages = Message.objects.filter(sendTo=request.data['authorId']).count()
         calls   = CallLog.objects.filter(authorId=request.data['authorId']).count()
         if not comment:
-            return Response({'stars': 0,'count': 0,'calls': calls}, status=200)
+            return Response({'stars': 0,'count': messages,'calls': calls}, status=200)
         stars   = comment.aggregate(Sum('stars'))['stars__sum'] / comment.count()
         return Response(
             {
                 'stars': math.ceil(stars),
-                'count': comment.count(),
+                'count': messages,
                 'calls': calls
             }
             , status=200
