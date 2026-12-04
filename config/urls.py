@@ -79,6 +79,7 @@ urlpatterns = [
    path('', include('blog.urls')),
    path('', include('call.urls')),
    path('', include('api.urls')),
+   path('redirect-routes/', include('redirect.urls')),
    path('', include('account.urls')),
    path('', include('ticket.urls')),
    path('', include('payment.urls')),

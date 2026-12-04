@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     # my app
     'blog.apps.BlogConfig',
     'api.apps.ApiConfig',
+    'redirect.apps.RedirectConfig',
     'consultant_accounting.apps.ConsultantAccountingConfig',
     'account.apps.AccountConfig',
     'message.apps.MessageConfig',

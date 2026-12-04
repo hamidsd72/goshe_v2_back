@@ -8,7 +8,7 @@ USE_TZ = True
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
 INSTALLED_APPS = [
     "django.contrib.auth", "django.contrib.contenttypes", "rest_framework.authtoken",
-    "account", "api", "payment", "call",
+    "account", "api", "payment", "call", "redirect.apps.RedirectConfig",
 ]
 MIGRATION_MODULES = {"account": None, "api": None, "call": None}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
