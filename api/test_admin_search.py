@@ -3,8 +3,8 @@ from django.contrib.auth import get_user_model
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
 
-from api.admin import AuthorAdmin
-from api.models import Author
+from api.admin import AuthorAdmin, TransactionAdmin
+from api.models import Author, Transaction
 
 
 class AuthorAdminSearchTests(TestCase):
@@ -47,3 +47,25 @@ class AuthorAdminSearchTests(TestCase):
     def test_status_is_a_filter_not_a_text_search_field(self):
         self.assertIn("status", AuthorAdmin.list_filter)
         self.assertNotIn("status", AuthorAdmin.search_fields)
+
+
+class TransactionAdminSearchTests(TestCase):
+    def test_mobile_and_amount_search(self):
+        users = get_user_model().objects
+        user = users.create_user(username="9125550001")
+        other = users.create_user(username="9135550002")
+        transaction = Transaction.objects.create(userId=user, amount=45000)
+        Transaction.objects.create(userId=other, amount=67000)
+        Transaction.objects.create(amount=89000)
+        model_admin = TransactionAdmin(Transaction, admin.site)
+
+        for term, expected in [
+            ("9125550001", {transaction.pk}),
+            ("1255500", {transaction.pk}),
+            ("45000", {transaction.pk}),
+            ("9195550000", set()),
+        ]:
+            with self.subTest(term=term):
+                request = RequestFactory().get("/admin/api/transaction/", {"q": term})
+                results, _ = model_admin.get_search_results(request, Transaction.objects.all(), term)
+                self.assertEqual(set(results.values_list("pk", flat=True)), expected)
