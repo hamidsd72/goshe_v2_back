@@ -61,6 +61,9 @@ async def notification_socket(scope, receive, send):
         if state != previous:
             await send({'type': 'websocket.send', 'text': json.dumps(state)})
             previous = state
+        else:
+            # Keep reverse proxies from timing out an idle notification socket.
+            await send({'type': 'websocket.send', 'text': '{"type":"heartbeat"}'})
         try:
             event = await asyncio.wait_for(receive(), timeout=10)
         except asyncio.TimeoutError:
