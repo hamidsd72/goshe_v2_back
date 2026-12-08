@@ -2,7 +2,8 @@
 from .models import Category ,Notify ,Transaction ,Message ,Follower ,Author ,Comment ,Document, AuthorVisit, CreateExam, QuestionsExam, VisitExam, AnswerVisitedExam
 # , Question, QuestionParts, Exam, ExamParts
 from call.models import CallLog
-from django.db.models import Sum
+from django.db.models import OuterRef, Subquery, Sum
+from django.db import transaction
 import math
 import datetime
 from .serializers import ( CategorySerializer ,NotifySerializer ,TransactionSerializer ,PaymentTransactionSerializer, HeadMessageSerializer ,
@@ -212,6 +213,12 @@ class FollowerViewSet(ModelViewSet):
         if userId is not None:
             queryset = queryset.filter(userId=userId)
 
+        if self.action == 'list':
+            latest = Follower.objects.filter(
+                userId_id=OuterRef('userId_id'), followId_id=OuterRef('followId_id'),
+            ).order_by('-created_at', '-pk')
+            queryset = queryset.filter(pk=Subquery(latest.values('pk')[:1])).order_by('-created_at', '-pk')
+
         return queryset
 # =============================================================
 class CreateFollowerViewSet(ModelViewSet):
@@ -219,6 +226,40 @@ class CreateFollowerViewSet(ModelViewSet):
     serializer_class = CreateFollowerSerializer
     lookup_field = "userId"
     permission_classes = [IsUserIdOrReadOnly]
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return Response({'detail': 'Authentication required.'}, status=401)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        owner = serializer.validated_data.get('userId')
+        peer = serializer.validated_data.get('followId')
+        initiator = serializer.validated_data.get('requestUser')
+        if not owner or not peer or owner.pk == peer.pk:
+            return Response({'detail': 'Two different users are required.'}, status=400)
+        if initiator != request.user or request.user not in (owner, peer):
+            return Response({'detail': 'You cannot create this connection.'}, status=403)
+
+        # Lock both accounts in the same order, including when neither row exists yet.
+        users = get_user_model().objects.select_for_update().filter(pk__in=[owner.pk, peer.pk]).order_by('pk')
+        if len(list(users.values_list('pk', flat=True))) != 2:
+            return Response({'detail': 'Connection user not found.'}, status=404)
+
+        connections = []
+        created = False
+        for source, target in ((owner, peer), (peer, owner)):
+            row = Follower.objects.filter(userId=source, followId=target).order_by('-created_at', '-pk').first()
+            connections.append(row)
+        latest = max((row for row in connections if row), key=lambda row: (row.created_at, row.pk), default=None)
+        request_user = latest.requestUser if latest and latest.requestUser_id else request.user
+        for index, (source, target) in enumerate(((owner, peer), (peer, owner))):
+            if connections[index] is None:
+                connections[index] = Follower.objects.create(userId=source, followId=target, requestUser=request_user)
+                created = True
+        return Response(self.get_serializer(connections[0]).data, status=201 if created else 200)
+
     def get_queryset(self):
         queryset = Follower.objects.all().order_by('id')
 
