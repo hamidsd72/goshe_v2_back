@@ -13,4 +13,13 @@ from django.core.asgi import get_asgi_application
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
-application = get_asgi_application()
+django_application = get_asgi_application()
+
+from message.notification_socket import notification_socket
+
+
+async def application(scope, receive, send):
+    if scope['type'] == 'websocket':
+        await notification_socket(scope, receive, send)
+    else:
+        await django_application(scope, receive, send)
