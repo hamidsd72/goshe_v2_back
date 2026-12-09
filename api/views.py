@@ -2,7 +2,7 @@
 from .models import Category ,Notify ,Transaction ,Message ,Follower ,Author ,Comment ,Document, AuthorVisit, CreateExam, QuestionsExam, VisitExam, AnswerVisitedExam
 # , Question, QuestionParts, Exam, ExamParts
 from call.models import CallLog
-from django.db.models import OuterRef, Subquery, Sum
+from django.db.models import Count, OuterRef, Subquery, Sum
 from django.db import transaction
 import math
 import datetime
@@ -13,7 +13,7 @@ MessageSerializer ,FollowerSerializer ,CreateFollowerSerializer, AuthorSerialize
    ,UserVisitExamForAuthorSerializer, UserAuthorSerializer )
 
 from rest_framework.viewsets import ModelViewSet
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 # from .permissions import IsSuperUser, IsSuperUserOrReadOnly, IsStaffOrReadOnly, IsSuperUserOrStaffReadOnly, IsUserIdOrReadOnly
 from .permissions import IsSuperUserOrReadOnly, IsUserIdOrReadOnly, IsSuperUser, IsAuthorUserIdOrReadOnly
 
@@ -108,11 +108,6 @@ class CreateMessageViewSet(ModelViewSet):
     serializer_class = MessageSerializer
     permission_classes = [IsUserIdOrReadOnly]
 # =============================================================
-class NewestMessageViewSet(APIView):
-    def get(self, request):
-        queryset = Message.objects.filter(sendTo=self.request.user.id).filter(userId__gt=0).filter(status=False).count()
-        return Response({'messageNotSee': queryset}, status=200)
-# =============================================================
 class NewestFromUserMessageViewSet(APIView):
     def post(self, request):
         queryset = Message.objects.filter(sendTo=self.request.user.id).filter(userId=request.data['userId']).filter(status=False).count()
@@ -206,11 +201,20 @@ class FollowerViewSet(ModelViewSet):
     queryset = Follower.objects.order_by('-id')
     serializer_class = FollowerSerializer
     permission_classes = [IsUserIdOrReadOnly]
+
+    def get_permissions(self):
+        if self.action == 'list' and self.request.query_params.get('unread') == '1':
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
     def get_queryset(self):
         queryset = Follower.objects.order_by('-id')
 
         userId = self.request.query_params.get('userId')
-        if userId is not None:
+        unread_only = self.action == 'list' and self.request.query_params.get('unread') == '1'
+        if unread_only:
+            queryset = queryset.filter(userId=self.request.user)
+        elif userId is not None:
             queryset = queryset.filter(userId=userId)
 
         if self.action == 'list':
@@ -218,6 +222,14 @@ class FollowerViewSet(ModelViewSet):
                 userId_id=OuterRef('userId_id'), followId_id=OuterRef('followId_id'),
             ).order_by('-created_at', '-pk')
             queryset = queryset.filter(pk=Subquery(latest.values('pk')[:1])).order_by('-created_at', '-pk')
+
+        if unread_only:
+            messages = Message.objects.filter(sendTo_id=self.request.user.pk, userId_id=OuterRef('followId_id'), status=False)
+            counts = messages.order_by().values('userId_id').annotate(total=Count('pk')).values('total')
+            queryset = queryset.annotate(
+                unread_count=Subquery(counts),
+                last_unread_at=Subquery(messages.order_by('-created_at', '-pk').values('created_at')[:1]),
+            ).filter(unread_count__gt=0).order_by('-last_unread_at', '-pk')
 
         return queryset
 # =============================================================

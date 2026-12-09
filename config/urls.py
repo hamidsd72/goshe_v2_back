@@ -8,7 +8,7 @@ from drf_yasg import openapi
 from django.conf import settings
 from django.conf.urls.static import static
 
-from api.views import ( SendViewSet, ProfileCountViewSet, FindAuthorListViewSet, NewestMessageViewSet, CompletedMessageViewSet, 
+from api.views import ( SendViewSet, ProfileCountViewSet, FindAuthorListViewSet, CompletedMessageViewSet,
 NewestFromUserMessageViewSet, FindAuthorByFamilyViewSet, AdminFindAuthorByUsernameViewSet, AnswerVisitedExamViewSet, AnswerVisitedExamViewSetNew,
  AnswerQuestionsViewSet, AnswerQuestionsViewSetNew, AuthorAnswerToVisitedExamViewSetNew, SendMessageViewSet )
 
@@ -64,7 +64,6 @@ urlpatterns = [
 
    path('find_author_list/', FindAuthorListViewSet.as_view()),
    path('find_author_by_last_name_list/', FindAuthorByFamilyViewSet.as_view()),
-   path('messageNotSee/', NewestMessageViewSet.as_view()),
    path('completedMessage/', CompletedMessageViewSet.as_view()),
    path('newestFromUserMessage/', NewestFromUserMessageViewSet.as_view()),
    path('callAndMessageLog/', CallAndMessageLogView.as_view()),

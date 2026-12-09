@@ -45,9 +45,10 @@ class MessageSerializer(serializers.ModelSerializer):
 
 class FollowerSerializer(serializers.ModelSerializer):
     followId = UserAuthorSerializer()
+    unread_count = serializers.IntegerField(read_only=True)
     class Meta: 
         model  = Follower
-        fields = ('userId','followId','requestUser','jpublish')
+        fields = ('userId','followId','requestUser','jpublish','unread_count')
 
 class CreateFollowerSerializer(serializers.ModelSerializer):
     class Meta:
