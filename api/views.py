@@ -19,6 +19,7 @@ from .permissions import IsSuperUserOrReadOnly, IsUserIdOrReadOnly, IsSuperUser,
 
 from django.contrib.auth import get_user_model
 from account.serializers import UserAmountSerializer
+from account.services import SmsDeliveryError, send_pattern_sms
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -40,6 +41,7 @@ class MediumResultsSetPagination(PageNumberPagination):
 class SendViewSet(APIView):
     def post(self, request):
 
+        sendMsgToAuthor = None
         try:
             if request.data['isAuthor'] == 'notAuthor':
                 sendMsgToAuthor = get_user_model().objects.get(id=request.data['sendTo']).username
@@ -63,9 +65,12 @@ class SendViewSet(APIView):
                 if(serializer4.is_valid()):
                     serializer4.save()
 
-                    msg = '''curl -X POST https://console.melipayamak.com/api/send/shared/a5b595bca39b4e35b603dfd52d5f90d2 -H
-                      'Content-Type: application/json' -d '{"bodyId": 74630, "to": '''+str('"0'+sendMsgToAuthor+'"')+''' ,"args": [] }' '''
-                    os.system(msg)
+                    if sendMsgToAuthor:
+                        try:
+                            send_pattern_sms(sendMsgToAuthor, 74630, [])
+                        except SmsDeliveryError:
+                            # The service logs delivery failures. The message is already saved.
+                            pass
 
                     return Response(serializer3.data, status=201)
                 return Response(serializer4.errors, status=400)
