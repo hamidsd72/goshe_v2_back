@@ -311,6 +311,10 @@ class AuthorViewSet(ModelViewSet):
         if visit_type is not None:
             queryset = queryset.filter(visit_type=visit_type)
 
+        contact_type = self.request.query_params.get('contact_type')
+        if contact_type in ('c', 'm'):
+            queryset = queryset.filter(visit_type__in=(contact_type, 'b'))
+
         return queryset
 # =============================================================
 class AdminUserAuthorViewSet(ModelViewSet):
