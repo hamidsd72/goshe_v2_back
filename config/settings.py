@@ -198,6 +198,7 @@ MEDIA_ROOT = BASE_DIR / "files"
 # control and provide it through the deployment environment.
 MELIPAYAMAK_OTP_TOKEN = os.environ.get("MELIPAYAMAK_OTP_TOKEN", "")
 MELIPAYAMAK_OTP_TIMEOUT = 10
+CALL_ALERT_ADMIN_PHONE = env_list("CALL_ALERT_ADMIN_PHONE")
 AUTH_OTP_TTL_SECONDS = 120
 
 # Paystar credentials are supplied manually through the deployment environment.
