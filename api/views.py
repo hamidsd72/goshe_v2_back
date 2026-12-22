@@ -67,7 +67,7 @@ class SendViewSet(APIView):
 
                     if sendMsgToAuthor:
                         try:
-                            send_pattern_sms(sendMsgToAuthor, 74630, [])
+                            send_pattern_sms(sendMsgToAuthor, 626396, [])
                         except SmsDeliveryError:
                             # The service logs delivery failures. The message is already saved.
                             pass
