@@ -1,4 +1,7 @@
+import logging
+
 from background_task import background
+from account.services import SmsDeliveryError
 from django.db import transaction
 from django.utils import timezone
 from .models import ReservationNotification
@@ -28,7 +31,9 @@ def reservation_sms(notice_id):
     try:
         receipt = providers.send_pattern(notice.number, 589593 if notice.kind == 'cancellation' else 589588,
             args[:1] if notice.kind == 'cancellation' else args)
-    except Exception:
+    except Exception as exc:
+        if not isinstance(exc, SmsDeliveryError):
+            logging.getLogger('project.integrations').exception('reservation_sms_failed')
         # Do not persist provider exceptions: URLs/bodies can contain credentials.
         ReservationNotification.objects.filter(pk=notice_id).update(status='unknown', updated_at=timezone.now())
         return

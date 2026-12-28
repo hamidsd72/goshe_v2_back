@@ -14,7 +14,8 @@ from uuid import uuid4
 _context = contextvars.ContextVar('project_log_context', default=None)
 SAFE_EVENTS = frozenset(('otp_delivery_failed', 'otp_not_configured', 'pattern_sms_failed',
                          'sms_not_configured', 'payment_transport_failed', 'payment_failed',
-                         'reservation_call_unknown'))
+                         'reservation_call_unknown', 'call_create_failed', 'call_provider_unknown',
+                         'call_update_failed', 'call_lookup_failed', 'reservation_sms_failed'))
 
 
 def request_context(request):
@@ -40,8 +41,7 @@ class SafeFormatter(logging.Formatter):
             # Free-form messages may contain provider URLs, SQL, OTPs or clinical text.
             'event': 'exception' if record.exc_info else 'log_record',
         }
-        data.update(_context.get() or {})
-        request = getattr(record, 'request', None)
+        request = getattr(record, 'request', None) or _context.get()
         if request is not None:
             data.update(request_context(request))
             if getattr(request, 'request_id', None):
@@ -86,18 +86,31 @@ class PrivateLogHandler(WatchedFileHandler):
         sys.stderr.write('Project log write failed; see sanitized console logs.\n')
 
 
+class WorkerDatabaseFilter(logging.Filter):
+    def filter(self, record):
+        # django-background-tasks catches OperationalError and emits only a warning.
+        if record.levelno == logging.WARNING and record.msg == 'Failed to retrieve tasks. Database unreachable.':
+            record.levelno = logging.ERROR
+            record.levelname = 'ERROR'
+            record.error_type = 'OperationalError'
+            record.exc_info = sys.exc_info() if sys.exc_info()[0] else None
+        return True
+
+
 def logging_config(directory):
     handlers = ['project_file', 'project_console']
     return {
         'version': 1, 'disable_existing_loggers': False,
+        'filters': {'worker_database': {'()': 'config.project_logging.WorkerDatabaseFilter'}},
         'formatters': {'safe': {'()': 'config.project_logging.SafeFormatter'}},
         'handlers': {
             'project_file': {'class': 'config.project_logging.PrivateLogHandler',
-                             'filename': str(Path(directory) / 'project.log'), 'formatter': 'safe'},
+                             'level': 'ERROR', 'filename': str(Path(directory) / 'project.log'), 'formatter': 'safe'},
             'project_console': {'class': 'logging.StreamHandler', 'formatter': 'safe'},
         },
         'root': {'handlers': handlers, 'level': 'INFO'},
         'loggers': {
+            'background_task.tasks': {'filters': ['worker_database'], 'level': 'WARNING', 'propagate': True},
             'django': {'handlers': handlers, 'level': 'WARNING', 'propagate': False},
             'django.request': {'handlers': handlers, 'level': 'WARNING', 'propagate': False},
             'django.server': {'handlers': handlers, 'level': 'WARNING', 'propagate': False},
@@ -112,17 +125,15 @@ class RequestLogMiddleware:
     def __call__(self, request):
         request_id = str(uuid4())  # Do not trust arbitrary incoming tracing headers.
         request.request_id = request_id
-        token = _context.set({'request_id': request_id})
+        token = _context.set(request)
         started = time.monotonic()
         try:
             response = self.get_response(request)
             status = response.status_code
-            logging.getLogger('project.requests').log(
-                logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO,
-                'request_finished', extra={
+            if status >= 500:
+                logging.getLogger('project.requests').error('request_finished', extra={
                     'request': request, 'status_code': status,
                     'duration_ms': round((time.monotonic() - started) * 1000, 2),
-                    'error_type': getattr(request, '_project_error_type', None),
                 })
             response['X-Request-ID'] = request_id
             return response

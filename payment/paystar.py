@@ -63,7 +63,7 @@ def _post(action, payload):
             raise PaystarError("ارتباط با درگاه پرداخت ناموفق بود")
         body = response.json()
     except (requests.RequestException, ValueError):
-        logging.getLogger('project.integrations').warning('payment_transport_failed', exc_info=True)
+        logging.getLogger('project.integrations').error('payment_transport_failed', exc_info=True)
         # Do not expose request headers, credentials or raw provider messages.
         raise PaystarError("ارتباط با درگاه پرداخت ناموفق بود") from None
     if not isinstance(body, dict):

@@ -1,3 +1,5 @@
+import logging
+
 from .serializers import CallLogSerializer , UpdateCallLogSerializer , NewCallLogSerializer, NumberSerializer, CallLogSerializer_v2
 from api.permissions import IsSuperUserOrReadOnly, IsSuperUser
 from account.serializers import MyUserSerializer, UserAmountSerializer
@@ -16,6 +18,9 @@ from django.db import transaction
 from django.db.models import F
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
+
+logger = logging.getLogger('project.integrations')
+
 
 def request_call_provider(data, timeout=None):
     """Shared transport for immediate, admin and reserved calls; existing configuration."""
@@ -54,13 +59,17 @@ class CallCreateViewSet(APIView):
                 if not Number.objects.filter(userId=self.request.user.id).filter(number=checkUserNember).count():
                     return Response({"msg": checkUserNember+" in list subNumber Not Found..."}, status=400)
                 is_registered_number = True
-        except:
+        except Exception as exc:
+            if not isinstance(exc, KeyError):
+                logger.exception('call_lookup_failed')
             return Response({"msg": "'userNember' and 'userIdAuthor' is required"}, status=400)
         try:
             try:
                 # first step find request user from self.request.user.id
                 userId = get_user_model().objects.get(id=self.request.user.id)
-            except:
+            except Exception as exc:
+                if not isinstance(exc, get_user_model().DoesNotExist):
+                    logger.exception('call_lookup_failed')
                 return Response({"msg": "کاربر یافت نشد"}, status=400)
             user = MyUserSerializer(userId)
             
@@ -69,7 +78,9 @@ class CallCreateViewSet(APIView):
             try:
                 # find author for call request using authorId
                 authorserializer = CreateAuthorSerializer(Author.objects.get(userId=request.data['userIdAuthor']))
-            except:
+            except Exception as exc:
+                if not isinstance(exc, Author.DoesNotExist):
+                    logger.exception('call_lookup_failed')
                 return Response({"msg": "مشاور یافت نشد"}, status=400)
             # check inventory amount for call
             if amount < (authorserializer.data['call_price'] * 10):
@@ -119,10 +130,12 @@ class CallCreateViewSet(APIView):
                             updateCallLog.save()
                             return Response(updateCallLog.data, status=201)
                         return Response(updateCallLog.errors, status=400)
+                    logger.error('call_provider_unknown')
                     return Response({"msg": "نتیجه نامعلوم ,اتصال با سرور تماس برقرار نشد"}, status=400)
                 # return Response(calLog.errors, status=400)
             # return Response(updateToZeroAmount.errors, status=400)
-        except:
+        except Exception:
+            logger.exception("call_create_failed")
             return Response({"msg": "مشگل در ارسال اطلاعات"}, status=400)
 
 class AdminCallCreateViewSet(APIView):
@@ -143,6 +156,7 @@ class AdminCallCreateViewSet(APIView):
         response = request_call_provider(data)
         if response.json()['Sitak_id']:
             return Response(response.json(), status=200)
+        logger.error('call_provider_unknown')
         return Response({"msg": "نتیجه نامعلوم ,اتصال با سرور تماس برقرار نشد"}, status=400)
 
 class UpdateCallCreateViewSet(APIView):
@@ -168,7 +182,9 @@ class UpdateCallCreateViewSet(APIView):
         try:
             try:
                 findCall = CallLog.objects.get(Sitak_id=request.data['Sitak_id'])
-            except:
+            except Exception as exc:
+                if not isinstance(exc, CallLog.DoesNotExist):
+                    logger.exception('call_lookup_failed')
                 return Response({"error": "تماس یافت نشد"}, status=200)
                 
             params = {
@@ -186,7 +202,8 @@ class UpdateCallCreateViewSet(APIView):
                 return Response(UserAmountSerializer(authUser).data, status=200)
 
             return Response(updateCallLog.errors, status=400)
-        except:
+        except Exception:
+            logger.exception("call_update_failed")
             return Response({"error": "مشگل در ارتباط"}, status=400)
 
 class CallLogViewSet(ModelViewSet):

@@ -26,6 +26,7 @@ class ProjectLoggingTests(TestCase):
         self.directory = Path(self.temp.name)
         self.file = self.directory / 'project.log'
         self.handler = PrivateLogHandler(str(self.file))
+        self.handler.setLevel(logging_config(self.directory)['handlers']['project_file']['level'])
         self.handler.setFormatter(SafeFormatter())
         self.addCleanup(self.handler.close)
         for name in ('project.requests', 'project.integrations', 'django.request'):
@@ -54,12 +55,16 @@ class ProjectLoggingTests(TestCase):
         response = self.client.get('/probe/ok/?token=hidden', HTTP_AUTHORIZATION='Bearer hidden',
                                    HTTP_X_REQUEST_ID='untrusted-client-id')
         self.assertEqual(response.status_code, 200)
-        entry = self.entries()[-1]
-        self.assertEqual(entry['request_id'], response['X-Request-ID'])
-        self.assertNotEqual(entry['request_id'], 'untrusted-client-id')
-        self.assertEqual(entry['route'], 'probe/ok/')
-        self.assertEqual(entry['status_code'], 200)
-        self.assertNotIn('hidden', self.file.read_text())
+        self.assertTrue(response['X-Request-ID'])
+        self.assertNotEqual(response['X-Request-ID'], 'untrusted-client-id')
+        self.assertFalse(self.file.exists())
+
+    def test_only_errors_and_critical_records_reach_file(self):
+        logger = logging.getLogger('project.integrations')
+        for level in (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL):
+            logger.log(level, 'test')
+        self.assertEqual([line.split()[0] for line in self.file.read_text().splitlines()],
+                         ['[ERROR]', '[CRITICAL]'])
 
     def test_unhandled_500_keeps_stack_but_never_exception_values_or_route_parameters(self):
         response = self.client.post('/probe/crash/09123456789/?token=hidden',
@@ -74,39 +79,37 @@ class ProjectLoggingTests(TestCase):
             self.assertNotIn(secret, self.file.read_text())
         self.assertEqual(entries[-1]['route'], 'probe/crash/<str:private>/')
 
-    def test_handled_drf_error_is_logged_without_changing_response(self):
+    def test_validation_error_keeps_response_without_logging(self):
         response = self.client.post('/probe/error/', data='{"password":"secret"}', content_type='application/json')
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {'detail': 'invalid input'})
-        self.assertEqual(self.entries()[-1].get('error_type'), 'ValidationError', self.entries())
-        self.assertNotIn('secret', self.file.read_text())
+        self.assertFalse(self.file.exists())
 
-    def test_missing_route_is_logged_without_echoing_sensitive_path(self):
+    def test_missing_route_does_not_create_log(self):
         response = self.client.get('/unknown/09123456789/')
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(self.entries()[-1]['status_code'], 404)
-        self.assertNotIn('09123456789', self.file.read_text())
+        self.assertFalse(self.file.exists())
 
     def test_request_context_does_not_leak_to_background_records(self):
         self.client.get('/probe/ok/')
-        logging.getLogger('project.integrations').warning('secret body', extra={'error_type': 'Timeout'})
+        logging.getLogger('project.integrations').error('secret body', extra={'error_type': 'Timeout'})
         self.assertNotIn('request_id', self.entries()[-1])
         self.assertNotIn('secret body', self.file.read_text())
 
     def test_log_file_is_private_and_external_rotation_reopens_it(self):
-        self.client.get('/probe/ok/')
+        logging.getLogger('project.integrations').error('payment_failed')
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
         old = self.file.with_name('project.log.1')
         self.file.rename(old)
-        response = self.client.get('/probe/ok/')
+        response = self.client.get('/probe/crash/private/')
         self.assertEqual(len(old.read_text().splitlines()), 1)
         self.assertEqual(self.entries()[0]['request_id'], response['X-Request-ID'])
 
     def test_disk_failure_does_not_break_request_or_dump_original_record(self):
         with patch('config.project_logging.os.open', side_effect=PermissionError('secret-path')), \
                 patch('config.project_logging.sys.stderr', new_callable=io.StringIO) as stderr:
-            response = self.client.get('/probe/ok/')
-        self.assertEqual(response.status_code, 200)
+            response = self.client.get('/probe/crash/private/')
+        self.assertEqual(response.status_code, 500)
         self.assertNotIn('secret-path', stderr.getvalue())
         self.assertIn('unavailable', stderr.getvalue())
 
@@ -127,7 +130,7 @@ class ProjectLoggingTests(TestCase):
 
     def test_superuser_sees_admin_link_viewer_json_and_downloads(self):
         self.login(is_staff=True, is_superuser=True)
-        self.client.get('/probe/ok/')
+        logging.getLogger('project.integrations').error('payment_failed')
         self.assertContains(self.client.get('/admin/'), '/admin/project-logs/')
         self.assertEqual(self.client.get('/admin/project-logs/').status_code, 200)
         response = self.client.get('/admin/project-logs/json/project.log')
@@ -150,6 +153,7 @@ class ProjectLoggingTests(TestCase):
     def test_config_keeps_both_file_and_console_and_no_email_traceback_handler(self):
         config = logging_config(self.directory)
         self.assertEqual(config['handlers']['project_file']['class'], 'config.project_logging.PrivateLogHandler')
+        self.assertEqual(config['handlers']['project_file']['level'], 'ERROR')
         self.assertFalse(config['loggers']['django']['propagate'])
 
     def test_parallel_requests_have_isolated_request_ids(self):
@@ -161,7 +165,7 @@ class ProjectLoggingTests(TestCase):
         barrier = Barrier(2)
         def view(request):
             barrier.wait(timeout=5)
-            logging.getLogger('project.integrations').warning('transport failed')
+            logging.getLogger('project.integrations').error('transport failed')
             return HttpResponse('ok')
         middleware = RequestLogMiddleware(view)
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -169,7 +173,23 @@ class ProjectLoggingTests(TestCase):
         ids = {r['X-Request-ID'] for r in responses}
         self.assertEqual(len(ids), 2)
         for request_id in ids:
-            self.assertEqual(sum(e.get('request_id') == request_id for e in self.entries()), 2)
+            self.assertEqual(sum(e.get('request_id') == request_id for e in self.entries()), 1)
+
+    def test_worker_database_failure_is_an_error(self):
+        from background_task.tasks import DBTaskRunner
+        from django.db import OperationalError
+        from config.project_logging import WorkerDatabaseFilter
+
+        logger = logging.getLogger('background_task.tasks')
+        worker_filter = WorkerDatabaseFilter()
+        logger.addFilter(worker_filter)
+        self.addCleanup(logger.removeFilter, worker_filter)
+        with patch('background_task.tasks.Task.objects.find_available',
+                   side_effect=OperationalError('private database details')), \
+                self.assertLogs(logger, level='WARNING') as logs:
+            DBTaskRunner().get_task_to_run(None)
+        self.assertEqual(logs.records[0].levelno, logging.ERROR)
+        self.assertEqual(logs.records[0].exc_info[0], OperationalError)
 
     def test_static_assets_are_available_locally(self):
         from django.contrib.staticfiles.finders import find

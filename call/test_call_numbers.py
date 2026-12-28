@@ -25,6 +25,14 @@ class CallNumberTests(TestCase):
         force_authenticate(request, self.user)
         return CallCreateViewSet.as_view()(request)
 
+    def test_provider_timeout_is_logged_even_with_legacy_400_response(self):
+        with patch('call.views.request_call_provider', side_effect=TimeoutError), \
+                self.assertLogs('project.integrations', level='ERROR') as logs:
+            response = self.create_call(self.user.username)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(logs.records[0].msg, 'call_create_failed')
+        self.assertEqual(logs.records[0].exc_info[0], TimeoutError)
+
     def assert_delivery(self, number, expected, registered=True):
         if registered:
             Number.objects.create(userId=self.user, number=number, subject="Test number")
